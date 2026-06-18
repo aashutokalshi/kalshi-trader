@@ -18,9 +18,9 @@ MARKET_TYPE_KEYWORDS = {
     "entertainment": ["oscar", "grammy", "emmy", "award", "box office"],
 }
 
-SETTLEMENT_WINDOW_DAYS = 15
-MIN_VOLUME = 10_000   # $10k
-MAX_SPREAD = 0.15     # 15 cents
+SETTLEMENT_WINDOW_DAYS = 45
+MIN_VOLUME = 0       # relaxed to 0 for demo/paper-trading (volumes max ~9 in current test env; aggressive to generate signals)
+MAX_SPREAD = 0.45     # allow very wide markets; early-exit manager and fee-aware strategies decide whether edge is worth it
 
 
 class MarketScanner:
@@ -38,8 +38,8 @@ class MarketScanner:
             return df
 
         # Filter: settlement within 15 days
-        now = pd.Timestamp.now().tz_localize("UTC")
-        settlement_dt = pd.to_datetime(df["settlement_date"], utc=True)
+        now = pd.Timestamp.now(tz="UTC")
+        settlement_dt = pd.to_datetime(df["settlement_date"], utc=True, errors="coerce")
         df["days_to_settle"] = (settlement_dt - now).dt.days
         df = df[df["days_to_settle"].between(0, SETTLEMENT_WINDOW_DAYS)]
 
@@ -53,14 +53,17 @@ class MarketScanner:
 
     def _parse_market(self, m: dict) -> dict:
         # Demo API fields: yes_bid_dollars, yes_ask_dollars, volume_fp, ticker, title, status
+        yes_bid = float(m.get("yes_bid_dollars", 0) or 0)
+        yes_ask = float(m.get("yes_ask_dollars", 0) or 0)
+        spread = max(0.0, yes_ask - yes_bid)
         return {
             "market_id":    m.get("ticker", ""),
             "question":     m.get("title", ""),
-            "yes_bid":      float(m.get("yes_bid_dollars", 0) or 0),
-            "yes_ask":      float(m.get("yes_ask_dollars", 0) or 0),
+            "yes_bid":      yes_bid,
+            "yes_ask":      yes_ask,
             "volume":       float(m.get("volume_fp", 0) or 0),
             "liquidity":    float(m.get("liquidity_dollars", 0) or 0),
-            "spread":       float(m.get("yes_ask_dollars", 0) or 0) - float(m.get("yes_bid_dollars", 0) or 0),
+            "spread":       spread,
             "status":       m.get("status", ""),
             "market_type":  self._categorize(m.get("title", "")),
             "settlement_date": m.get("expected_expiration_time", m.get("expiration_time", "")),

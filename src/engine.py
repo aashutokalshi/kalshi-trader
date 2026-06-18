@@ -4,12 +4,13 @@ Trading engine — orchestrates scanner → strategies → portfolio → executi
 import time
 import uuid
 import json
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Optional
 from .kalshi_client import KalshiClient
 from .scanner import MarketScanner
 from .portfolio import Portfolio
 from .strategies import run_all_strategies
+from .exit_manager import run_exit_manager
 
 
 class TradingEngine:
@@ -33,7 +34,16 @@ class TradingEngine:
         except Exception as e:
             print(f"  ⚠️  Snapshot skipped: {e}")
 
-        # 2. Check for expiring positions
+        # 2. Early-exit manager: free capital before settlement whenever TP/95%/stop/max-hold triggers.
+        try:
+            exit_summary = run_exit_manager()
+            if exit_summary.get("closed", 0):
+                self.portfolio.load_from_db()
+        except Exception as e:
+            print(f"  ⚠️  Early-exit manager failed: {e}")
+            exit_summary = {"checked": 0, "closed": 0}
+
+        # 3. Check for expiring positions as fallback
         try:
             self._check_expirations()
         except Exception as e:
@@ -64,6 +74,8 @@ class TradingEngine:
             "signals": len(signals),
             "executed": len(executed),
             "open_positions": len(self.portfolio.open_positions),
+            "closed_early": exit_summary.get("closed", 0),
+            "exit_checked": exit_summary.get("checked", 0),
             "total_pnl": self.portfolio.total_realized_pnl,
             "elapsed_s": round(elapsed, 1),
         }
@@ -90,17 +102,26 @@ class TradingEngine:
 
     def _check_expirations(self) -> None:
         """Close positions that have been open too long."""
-        max_hold = 120  # minutes
-        now = datetime.utcnow()
+        max_hold = 60  # minutes; recycle funds instead of waiting for settlement
+        now = datetime.now(timezone.utc)
         to_close = []
         for pos in self.portfolio.open_positions:
-            hold_min = (now - pos.entry_time).total_seconds() / 60
+            entry_time = pos.entry_time
+            if entry_time.tzinfo is None:
+                entry_time = entry_time.replace(tzinfo=timezone.utc)
+            hold_min = (now - entry_time).total_seconds() / 60
             if hold_min > max_hold:
                 to_close.append(pos)
         for pos in to_close:
-            # Close at current mid-price
-            ticker = self.client.get_market_ticker(pos.market_id)
-            close_price = ticker.get("yes_bid", pos.entry_price)
+            # Close at conservative executable price.
+            ticker = self.client.get_market(pos.market_id)
+            market = ticker.get("market", ticker)
+            yes_bid = float(market.get("yes_bid_dollars", market.get("yes_bid", 0)) or 0)
+            yes_ask = float(market.get("yes_ask_dollars", market.get("yes_ask", 0)) or 0)
+            if pos.side == "yes":
+                close_price = yes_bid or pos.entry_price
+            else:
+                close_price = yes_ask or pos.entry_price
             self.portfolio.close_position(pos.trade_id, close_price)
 
     def _execute_signal(self, sig: dict) -> bool:
@@ -111,7 +132,7 @@ class TradingEngine:
         entry_price = sig["entry_price"]
         quantity = sig["quantity"]
 
-        trade_value = entry_price * quantity
+        trade_value = ((1.0 - entry_price) if side == "no" else entry_price) * quantity
         if not self.portfolio.check_risk(trade_value):
             return False
 

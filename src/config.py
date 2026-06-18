@@ -58,6 +58,10 @@ class Config:
 
     # — Trading limits (paper) —
     MAX_CONCURRENT_TRADES: int = 5
+    PER_STRATEGY_CAPITAL: float = 100.0
+    MAX_DRAWDOWN: float = 0.25
+    MAX_TRADES_PER_STRATEGY: int = 4
+    TRADE_SIZE: float = 20.0
     MAX_TRADE_SIZE: float = 500.0  # dollars
     MIN_SPREAD_TO_TRADE: float = 0.03  # 3 cents
 

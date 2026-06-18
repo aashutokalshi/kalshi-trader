@@ -97,7 +97,7 @@ class KalshiClient:
             cursor = result.get("cursor")
             if not cursor:
                 break
-            if len(markets) > 5000:  # safety cap
+            if len(markets) > 500:  # safety cap for cron speed (demo has 5100+; filter later)
                 break
         return markets
 
@@ -158,7 +158,9 @@ class KalshiClient:
                 # settlement_price might be in cents or dollars
                 sp = market.get("settlement_price", market.get("result", ""))
                 if isinstance(sp, (int, float)):
-                    return float(sp)
+                    sp = float(sp)
+                    # If > 1, likely in cents (Kalshi sometimes uses cents); convert to dollars
+                    return sp / 100 if sp > 1 else sp
         except Exception:
             pass
         return None

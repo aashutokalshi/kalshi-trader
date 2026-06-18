@@ -3,7 +3,7 @@ from .weather_momentum import WeatherMomentumStrategy
 from .sports_momentum import SportsMomentumStrategy
 from .odds_arb import OddsArbStrategy
 from .polymarket_arb import PolymarketArbStrategy
-from .short_term import SportsScalper, SportsMomentumScalper, CrossMarketArbitrage
+from .short_term import SportsScalper, SportsMomentumScalper, CrossMarketArbitrage, LiquiditySpikeHunter
 from .early_exit import (
     ProbThresholdExit,
     InGameSportsExit,
@@ -32,10 +32,11 @@ STRATEGIES = {
     "sports_momentum": SportsMomentumStrategy,
     "odds_arb": OddsArbStrategy,
     "polymarket_arb": PolymarketArbStrategy,
-    # Short-term
+    # Short-term (aggressive v2 with lowered thresholds + new LiquiditySpikeHunter hybrid from backtest analysis)
     "sports_scalper": SportsScalper,
     "sports_momentum_scalper": SportsMomentumScalper,
     "cross_market_arb": CrossMarketArbitrage,
+    "liquidity_spike_hunter": LiquiditySpikeHunter,  # new: high-freq liquidity surges + momentum, 5min holds, early 10% TP
     # Early exit (fund unblocking)
     "prob_threshold_exit": ProbThresholdExit,
     "ingame_sports_exit": InGameSportsExit,

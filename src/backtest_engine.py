@@ -182,7 +182,9 @@ def backtest_volumespike_strategy(records, threshold=2.0) -> dict:
         if position is None:
             if feat["vol_spike"] > threshold:
                 # Volume spike without price move → bet on price catching up
-                position = {"entry": price, "i": i, "side": "yes"}
+                # Use momentum direction to determine side
+                side = "yes" if feat["momentum"] > 0 else "no"
+                position = {"entry": price, "i": i, "side": side}
         else:
             pnl = price - position["entry"]
             hold = i - position["i"]

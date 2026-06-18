@@ -18,11 +18,41 @@ import sys, os, json
 from pathlib import Path
 from datetime import datetime, date
 
+# Ensure we use the project venv (/root/.kalshi-trader/venv) for all dependencies (psycopg2-binary, etc.)
+if not any(p in sys.executable for p in ['.kalshi-trader/venv', 'kalshi-trader/venv']) or not sys.executable.endswith(('python', 'python3')):
+    venv_py = '/root/.kalshi-trader/venv/bin/python3'
+    if os.path.exists(venv_py):
+        print(f"[FETCH] Re-executing with project venv: {venv_py}")
+        os.execv(venv_py, [venv_py] + sys.argv)
+
 sys.path.insert(0, '/root/.kalshi-trader')
 os.chdir('/root/.kalshi-trader')
 
 
 DATA_DIR = Path.home() / ".kalshi-trader" / "backtest_data"
+
+
+def _float_or_none(v):
+    if v is None or v == "":
+        return None
+    try:
+        return float(v)
+    except (TypeError, ValueError):
+        return None
+
+
+def _settlement_price(m: dict):
+    v = m.get("settlement_price")
+    if v is not None and v != "":
+        return _float_or_none(v)
+    result = m.get("result")
+    if isinstance(result, str):
+        r = result.lower()
+        if r == "yes":
+            return 1.0
+        if r == "no":
+            return 0.0
+    return _float_or_none(result)
 
 
 def fetch_and_store():

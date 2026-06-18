@@ -5,7 +5,7 @@ All in paper mode.
 import time
 from dataclasses import dataclass, field
 from typing import Optional
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from .config import cfg
 from .db import get_supabase
 
@@ -25,6 +25,8 @@ class Position:
 
     @property
     def entry_value(self) -> float:
+        if self.side == "no":
+            return (1.0 - self.entry_price) * self.quantity
         return self.entry_price * self.quantity
 
     @property
@@ -72,7 +74,7 @@ class Portfolio:
 
     def open_position(self, trade_id: str, market_id: str, side: str,
                       entry_price: float, quantity: int) -> Optional[Position]:
-        trade_value = entry_price * quantity
+        trade_value = ((1.0 - entry_price) if side == "no" else entry_price) * quantity
         if not self.check_risk(trade_value):
             print(f"  🛑 Risk rejected: trade value ${trade_value:.2f}")
             return None
@@ -83,7 +85,7 @@ class Portfolio:
             side=side,
             entry_price=entry_price,
             quantity=quantity,
-            entry_time=datetime.utcnow(),
+            entry_time=datetime.now(timezone.utc),
         )
         self._positions.append(pos)
 
@@ -108,16 +110,19 @@ class Portfolio:
             if pos.trade_id == trade_id and pos.status == "open":
                 pos.status = "closed"
                 pos.close_price = close_price
-                pos.close_time = datetime.utcnow()
+                pos.close_time = datetime.now(timezone.utc)
 
-                # Calculate P&L
+                # Calculate mark-to-market P&L.
+                # close_price is the current YES contract value in dollars [0,1].
+                # YES position value = close_price; NO position value = 1 - close_price.
+                fee_pct = 0.02
                 if pos.side == "yes":
-                    # If YES wins: profit = (1 - entry_price) * quantity
-                    # If NO wins: loss = entry_price * quantity
-                    # For simplicity, use close_price as settlement proxy
-                    pos.realized_pnl = (close_price - pos.entry_price) * pos.quantity
+                    gross = (close_price - pos.entry_price) * pos.quantity
                 else:
-                    pos.realized_pnl = (pos.entry_price - close_price) * pos.quantity
+                    gross = ((1.0 - close_price) - (1.0 - pos.entry_price)) * pos.quantity
+                # Conservative fee model: charge 2% of positive gross profit only.
+                fee = gross * fee_pct if gross > 0 else 0.0
+                pos.realized_pnl = gross - fee
 
                 # Update Supabase
                 try:
@@ -147,6 +152,7 @@ class Portfolio:
     def load_from_db(self) -> None:
         """Load open positions from Supabase on restart."""
         try:
+            self._positions = []
             result = self.supabase().table("trades").select("*").eq("status", "open").execute()
             for row in result.data:
                 pos = Position(
@@ -162,3 +168,14 @@ class Portfolio:
             print(f"  📋 Loaded {len(self.open_positions)} open positions from DB")
         except Exception as e:
             print(f"  ⚠️  Failed to load positions: {e}")
+    def check_strategy_risk(self, strategy_id: str, trade_value: float, current_drawdown: float = 0.0) -> bool:
+        """Per-strategy risk rules: $100 capital, max 4 trades of $20, 25% drawdown kill."""
+        if current_drawdown > cfg.MAX_DRAWDOWN:
+            print(f"  🛑 Strategy {strategy_id} dropped - 25% drawdown reached")
+            return False
+        strategy_trades = len([p for p in self.open_positions if getattr(p, 'strategy_id', '') == strategy_id])
+        if strategy_trades >= cfg.MAX_TRADES_PER_STRATEGY:
+            return False
+        if trade_value > cfg.TRADE_SIZE:
+            return False
+        return True

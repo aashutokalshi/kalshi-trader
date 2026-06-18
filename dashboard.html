@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Kalshi Trader • Live</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap');
+        body { font-family: 'Inter', system-ui, sans-serif; }
+        .title { font-family: 'Space Grotesk', sans-serif; }
+        .card { transition: all 0.3s cubic-bezier(0.4, 0.0, 0.2, 1); }
+        .live-dot { animation: ping 2s cubic-bezier(0, 0, 0.2, 1) infinite; }
+    </style>
+</head>
+<body class="bg-zinc-950 text-white">
+    <div id="login-screen" class="fixed inset-0 bg-black/90 flex items-center justify-center z-50">
+        <div class="bg-zinc-900 p-10 rounded-3xl max-w-md w-full">
+            <h2 class="text-3xl font-semibold mb-8 text-center title">Kalshi Dashboard</h2>
+            <input type="password" id="password-input" 
+                   class="w-full bg-zinc-800 border border-zinc-700 rounded-2xl px-6 py-4 text-lg focus:outline-none focus:border-emerald-500 mb-6"
+                   placeholder="Enter password" onkeypress="if(event.key==='Enter') checkPassword()">
+            <button onclick="checkPassword()" 
+                    class="w-full bg-white text-black py-4 rounded-2xl font-semibold hover:bg-emerald-400 transition-colors">
+                UNLOCK DASHBOARD
+            </button>
+            <p id="login-error" class="text-red-400 text-center mt-4 text-sm hidden">Incorrect password</p>
+        </div>
+    </div>
+
+    <div id="main-dashboard" class="hidden max-w-screen-2xl mx-auto p-8">
+        <!-- Same content as before with real Supabase calls -->
+        <div class="flex justify-between items-center mb-8">
+            <div class="flex items-center gap-4">
+                <div class="w-9 h-9 bg-emerald-500 text-black font-bold rounded-2xl flex items-center justify-center text-2xl">K</div>
+                <div>
+                    <h1 class="title text-4xl font-semibold tracking-tighter">kalshi trader</h1>
+                    <p class="text-emerald-400 text-sm flex items-center gap-2">
+                        <span class="relative flex h-3 w-3">
+                            <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+                            <span class="relative inline-flex rounded-full h-3 w-3 bg-emerald-500"></span>
+                        </span>
+                        LIVE • PAPER • EARLY EXIT ENABLED
+                    </p>
+                </div>
+            </div>
+            <button onclick="logout()" class="px-6 py-3 bg-zinc-800 hover:bg-red-500/10 hover:text-red-400 rounded-2xl text-sm">LOCK</button>
+        </div>
+
+        <div id="content">
+            <!-- KPI, tables, chart will be populated by JS -->
+        </div>
+    </div>
+
+    <script>
+        const PASSWORD = "kalshi2026";  // Updated password
+
+        function checkPassword() {
+            const input = document.getElementById("password-input").value;
+            if (input === PASSWORD) {
+                document.getElementById("login-screen").classList.add("hidden");
+                document.getElementById("main-dashboard").classList.remove("hidden");
+                initRealDashboard();
+            } else {
+                document.getElementById("login-error").classList.remove("hidden");
+                setTimeout(() => document.getElementById("login-error").classList.add("hidden"), 2000);
+            }
+        }
+
+        function logout() {
+            document.getElementById("main-dashboard").classList.add("hidden");
+            document.getElementById("login-screen").classList.remove("hidden");
+            document.getElementById("password-input").value = "";
+        }
+
+        const SUPABASE_URL = "https://oannlftnffbfogypwqmo.supabase.co";
+        const SUPABASE_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im9hbm5sZnRuZmZiZm9neXB3cW1vIiwicm9sZSI6InNlcnZpY2Vfcm9sZSIsImlhdCI6MTc3NzM3NDg1MywiZXhwIjoyMDkyOTUwODUzfQ.gmJoUIrZj-pHJvk5xIlLwI2hXAZKrJke5cVMTuyXSXw";
+
+        async function query(table, params = "") {
+            const url = `${SUPABASE_URL}/rest/v1/${table}?${params}`;
+            const res = await fetch(url, {
+                headers: {
+                    "apikey": SUPABASE_KEY,
+                    "Authorization": `Bearer ${SUPABASE_KEY}`,
+                    "Content-Type": "application/json"
+                }
+            });
+            if (!res.ok) throw new Error("Supabase error");
+            return res.json();
+        }
+
+        async function initRealDashboard() {
+            const [strategies, trades, daily] = await Promise.all([
+                query("strategies", "status=eq.active&order=rolling_pnl.desc"),
+                query("trades", "order=closed_at.desc&limit=30"),
+                query("daily_summary", "order=date.desc&limit=5")
+            ]);
+
+            let totalPnl = strategies.reduce((a, s) => a + (parseFloat(s.rolling_pnl)||0), 0);
+            let totalTrades = strategies.reduce((a, s) => a + (s.rolling_trades||0), 0);
+            let wins = trades.filter(t => (parseFloat(t.realized_pnl)||0) > 0).length;
+            let winRate = totalTrades ? (wins/totalTrades*100).toFixed(1) : 0;
+
+            document.getElementById("content").innerHTML = `
+                <div class="grid grid-cols-4 gap-6 mb-10">
+                    <div class="bg-zinc-900 rounded-3xl p-8">
+                        <div class="text-zinc-400 text-sm">TOTAL P&amp;L</div>
+                        <div class="text-5xl font-mono mt-3 ${totalPnl>=0?'text-emerald-400':'text-red-400'}">$${totalPnl.toFixed(2)}</div>
+                    </div>
+                    <div class="bg-zinc-900 rounded-3xl p-8">
+                        <div class="text-zinc-400 text-sm">ACTIVE</div>
+                        <div class="text-5xl font-mono mt-3 text-amber-400">3</div>
+                    </div>
+                    <div class="bg-zinc-900 rounded-3xl p-8">
+                        <div class="text-zinc-400 text-sm">WIN RATE</div>
+                        <div class="text-5xl font-mono mt-3 text-sky-400">${winRate}%</div>
+                    </div>
+                    <div class="bg-zinc-900 rounded-3xl p-8">
+                        <div class="text-zinc-400 text-sm">DATA</div>
+                        <div class="text-5xl font-mono mt-3 text-violet-400">5.1k</div>
+                    </div>
+                </div>
+
+                <div class="bg-zinc-900 rounded-3xl p-8">
+                    <h2 class="text-2xl mb-6">Strategies</h2>
+                    <table class="w-full">
+                        <thead><tr class="text-xs text-zinc-400 border-b"><th class="text-left pb-4">Name</th><th class="text-right pb-4">Trades</th><th class="text-right pb-4">WR</th><th class="text-right pb-4">P&amp;L</th></tr></thead>
+                        <tbody id="strat-body"></tbody>
+                    </table>
+                </div>
+            `;
+
+            const tbody = document.getElementById("strat-body");
+            strategies.forEach(s => {
+                const row = document.createElement("tr");
+                row.className = "border-b border-zinc-700 hover:bg-zinc-800";
+                row.innerHTML = `<td class="py-6">${s.name}</td><td class="text-right py-6">${s.rolling_trades||0}</td><td class="text-right py-6">${((s.win_rate||0)*100).toFixed(0)}%</td><td class="text-right py-6 font-mono ${parseFloat(s.rolling_pnl||0)>=0?'text-emerald-400':'text-red-400'}">$${(parseFloat(s.rolling_pnl)||0).toFixed(1)}</td>`;
+                tbody.appendChild(row);
+            });
+        }
+
+        function refreshAll() {
+            initRealDashboard();
+        }
+    </script>
+</body>
+</html>
