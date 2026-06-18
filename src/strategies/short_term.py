@@ -16,9 +16,9 @@ Fees: Kalshi charges ~2% on winnings. We target 30% gross exits → ~28% net.
 """
 import json
 from typing import Optional
-from .kalshi_client import KalshiClient
-from .scanner import MarketScanner
-from .db import get_supabase
+from ..kalshi_client import KalshiClient
+from ..scanner import MarketScanner
+from ..db import get_supabase
 
 
 class SportsScalper:
@@ -187,7 +187,7 @@ class SportsMomentumScalper:
         spread = yes_ask - yes_bid
 
         # Filters
-        if mid_price > self.params["max_price"] or mid_price < 0.01:
+        if mid_price > self.params["max_price"] or mid_price < self.params["min_price"]:
             return None
         if spread < self.params["min_spread"]:
             return None
@@ -289,7 +289,6 @@ class CrossMarketArbitrage:
     def _check_market(self, row) -> Optional[dict]:
         mid = row["market_id"]
         mid_price = (row["yes_bid"] + row["yes_ask"]) / 2
-        spread = row["spread"]
 
         if mid_price < 0.01 or mid_price > 0.95:
             return None
