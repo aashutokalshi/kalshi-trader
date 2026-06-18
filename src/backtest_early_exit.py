@@ -128,8 +128,13 @@ def simulate_trade(records: list, strat: dict, side: str, entry_price: float) ->
     # No early exit triggered — wait for settlement if available
     last_rec = records[-1]
     settlement_price = last_rec.get("settlement_price")
-    if settlement_price is None:
-        # No settlement data — skip
+
+    # Validate settlement data
+    if settlement_price is None or settlement_price == "":
+        return None  # can't verify outcome without settlement
+    try:
+        settlement_price = float(settlement_price)
+    except (ValueError, TypeError):
         return None
 
     # Check final outcome
@@ -140,12 +145,12 @@ def simulate_trade(records: list, strat: dict, side: str, entry_price: float) ->
         won = settlement_price < 0.5
         gross = (entry_price - settlement_price) if won else (settlement_price - entry_price)
 
-    fee = abs(gross) * FEE_PCT if gross > 0 else 0
-    net_pnl = gross - fee if won else -(entry_price * FEE_PCT)  # losing side loses fee
+    fee = abs(gross) * FEE_PCT if won else 0
+    net_pnl = gross - fee  # fee is 0 for losses, only charged on winnings
 
     return {
         "won": won,
-        "net_pnl": net_pnl if won else -entry_price * FEE_PCT,
+        "net_pnl": gross - fee,  # fee is 0 for losses
         "gross_pnl": gross,
         "fee": fee,
         "exit_price": settlement_price,

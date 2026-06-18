@@ -89,7 +89,7 @@ class FavouriteLongshotBias:
                 return None  # not confirming our thesis
 
             side = "yes"
-            entry = prices[-1]
+            entry = mid_price  # use current price, not stale history
             tp_raw = entry * (1 + self.params["take_profit_pct"])
             net_tp = tp_raw - tp_raw * self.params["fee_pct"]
 
@@ -122,7 +122,7 @@ class FavouriteLongshotBias:
                 return None  # not a hot longshot
 
             side = "no"
-            entry = prices[-1]
+            entry = mid_price  # use current price, not stale history
             tp_raw = entry * (1 + self.params["take_profit_pct"])
             net_tp = tp_raw - tp_raw * self.params["fee_pct"]
 
@@ -249,13 +249,13 @@ class SafeCompounder:
             return None  # no enough edge
 
         side = "no"
-        entry = prices[-1]
+        entry = mid_price  # use current market price, not stale history
         # For NO: profit when YES prob drops = yes_bid drops
-        # At entry yes_bid=$0.20, we win $0.80-$0.20=$0.60 when NO resolves
-        tp_raw = entry * (1 - (1 - self.params["take_profit_pct"]))  # tricky, use yes_bid drop instead
-        # Net: we want YES to drop so our NO pays
-        tp_exit = entry * 0.85  # exit when YES drops 15% (to ~$0.17)
-        net_tp = tp_exit - tp_exit * self.params["fee_pct"]
+        # We enter at YES=$0.20, want YES to drop so our NO position pays
+        # Take profit: YES drops by take_profit_pct
+        tp_exit = entry * (1 - self.params["take_profit_pct"])  # exit when YES down X%
+        profit_if_wins = entry - tp_exit  # e.g., 0.20 - 0.16 = 0.04
+        net_tp = tp_exit + profit_if_wins * (1 - self.params["fee_pct"])  # net after fee on winnings
 
         return {
             "strategy": self.name,
@@ -491,8 +491,7 @@ class DipReversal:
         if not stabilized:
             return None
 
-        # Entry: buy at current price (near trough)
-        entry = prices[-1]
+        entry = mid_price  # use current price, not stale history
         if entry > peak * 0.95:
             return None  # too close to peak, not a real dip
 

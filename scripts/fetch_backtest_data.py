@@ -61,6 +61,8 @@ def fetch_and_store():
                 "close_time": m.get("close_time"),
                 "expected_expiration_time": m.get("expected_expiration_time"),
                 "event_ticker": m.get("event_ticker"),
+                # Settlement data (if market has resolved)
+                "settlement_price": m.get("result") or m.get("settlement_price"),
             }
 
             with open(out_file, "a") as f:

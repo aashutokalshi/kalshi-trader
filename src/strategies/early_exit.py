@@ -175,7 +175,8 @@ class ProbThresholdExit(EarlyExitBase):
             side = "yes"
             entry = newest_price
             tp_raw = entry * (1 + self.params["take_profit_pct"])
-            tp = tp_raw - (tp_raw * self.fee_pct)  # net after fee
+            # Fee on winnings only: (tp_raw - entry) * fee_pct
+            tp = tp_raw - (tp_raw - entry) * self.fee_pct
             prob_exit = self.params["prob_exit_high"]
             reason = (f"Dip entry: price {newest_price:.3f} at {percentile:.0%} of "
                       f"recent range [{recent_low:.3f}-{recent_high:.3f}], "
@@ -184,10 +185,11 @@ class ProbThresholdExit(EarlyExitBase):
             # Probability going down → bet NO (i.e., prob of YES is dropping)
             side = "no"
             entry = newest_price
-            # For NO: profit when prob of YES drops (yes_bid drops)
-            # Entry on "NO" side: we want YES prob to drop
-            tp_raw = entry * (1 + self.params["take_profit_pct"])
-            tp = tp_raw - (tp_raw * self.fee_pct)
+            # For NO: profit when prob(YES) drops = yes_bid drops
+            # Exit target: YES price drops by take_profit_pct from entry
+            tp_raw = entry * (1 - self.params["take_profit_pct"])  # lower price for NO
+            profit_if_wins = entry - tp_raw  # e.g., 0.30 - 0.24 = 0.06
+            tp = tp_raw + profit_if_wins * (1 - self.fee_pct)  # net after fee on winnings
             prob_exit = self.params["prob_exit_low"]
             reason = (f"Dip entry (NO): price {newest_price:.3f} at {percentile:.0%} of "
                       f"range, momentum {momentum:.3f}")
@@ -278,8 +280,8 @@ class InGameSportsExit(EarlyExitBase):
         mid_price = (yes_bid + yes_ask) / 2
         spread = yes_ask - yes_bid
 
-        if spread < self.params["min_spread"]:
-            return None
+        if spread > self.params["min_spread"]:
+            return None  # skip markets with spreads too wide (illiquid)
 
         history = self._get_history(mid, lookback=self.params["lookback_ticks"] + 2)
         if len(history) < self.params["lookback_ticks"] + 1:
@@ -377,6 +379,19 @@ class RapidShiftExit(EarlyExitBase):
         yes_bid = row["yes_bid"]
         yes_ask = row["yes_ask"]
         mid_price = (yes_bid + yes_ask) / 2
+
+        # Time-to-close filter: only enter in last 60 min (InformedFlow docstring promise)
+        close_time_str = row.get("close_time") or row.get("settlement_date")
+        if close_time_str:
+            try:
+                from datetime import datetime, timezone
+                close_dt = datetime.fromisoformat(close_time_str.replace("Z", "+00:00"))
+                now = datetime.now(timezone.utc)
+                minutes_to_close = (close_dt - now).total_seconds() / 60
+                if minutes_to_close > 60 or minutes_to_close < 0:
+                    return None
+            except Exception:
+                pass  # skip filter if date parsing fails
 
         history = self._get_history(mid, lookback=self.params["lookback_ticks"] + 1)
         if len(history) < self.params["lookback_ticks"] + 1:
