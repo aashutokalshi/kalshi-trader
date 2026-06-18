@@ -1,0 +1,10 @@
+node_modules/
+logs/
+*.pyc
+__pycache__/
+.env*
+!.env.kalshi
+backtest_data/
+.git
+*.pem
+
