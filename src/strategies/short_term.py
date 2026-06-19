@@ -289,7 +289,7 @@ class LiquiditySpikeHunter:
             if df.empty:
                 return signals
             # Aggressive filter: volume-based (relaxed from liquidity>100)
-            high_liq = df[df.get("volume", 0) > 5]
+            high_liq = df[df.get("volume", 0) > 0] if "volume" in df.columns else df
             for _, row in high_liq.iterrows():
                 sig = self._check_liquidity_spike(row)
                 if sig:
